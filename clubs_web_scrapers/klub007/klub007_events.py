@@ -50,7 +50,6 @@ def duration_column(start_time, end_time):
         duration = end_dt - start_dt
         total_seconds = int(duration.total_seconds())
         # 2. Extract hours and remaining minutes
-        
         hours = total_seconds // 3600
         minutes = (total_seconds % 3600) // 60
         # 3. Format the output string
@@ -257,19 +256,15 @@ def parse_date_time(date_time_text, year):
         event_date = pd.NaT
 
     return pd.Series([event_date, start_time, end_time])
-
-
 # Create Date, Start_Time, and End_Time columns
 df[["event_date", "Start_Time", "End_Time"]] = df.apply(
     lambda row: parse_date_time(row["Date_Time"], row["Year"]),
     axis=1,
 )
-
 # Format the date as DD.MM.YYYY
 df["event_date"] = pd.to_datetime(df["event_date"]).dt.strftime("%Y-%m-%d")
 df["duration"] = df.apply(lambda row: duration_column(row["Start_Time"], row["End_Time"]), axis=1)
-df['entrance_fee'] = df['Price'].str.extract(r'([\d.,]+)')
-df['entrance_fee'] = df['entrance_fee'].str.replace(' ', '').str.replace(',', '').astype(float)
+df['entrance_fee'] = df['Price'].str.extract(r'([\d.,]+)') +' Kč'
 df['venue_id']=68
 df['location']="Chaloupeckého 1903/6, 169 00"
 df['status']="ok"
@@ -279,19 +274,18 @@ df['web_link']=''
 df['title']=df["event_name"]
 df['event_time']=df["Start_Time"]
 df = df[df['event_url'] != 'N/A']
-
 df["event_url"] = df["event_url"].apply(
     lambda url: url.rstrip("/") + "/"
     if pd.notna(url) and url != "N/A" and url.strip()
     else url
 )
-
 # ===== COLUMN ORDER CONFIG =====
 column_order = [
     "venue_id",
     "event_url",
     "date",
     "title",
+    "event_name",
     "location",
     "status",
     "event_date",
@@ -301,13 +295,8 @@ column_order = [
     "duration",
     "snapshot_date"
 ]
-
 # Reorder the DataFrame columns
 df = df[column_order]
-
-print(df.to_string(index=False))
-
 # Export to CSV
-
 df.to_csv(OUTPUT_FILE, index=False, encoding="utf-8-sig")
 print(f"\nSaved to: {OUTPUT_FILE}")
