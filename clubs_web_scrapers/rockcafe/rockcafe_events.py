@@ -98,11 +98,11 @@ with sync_playwright() as p:
             print(f"ERROR processing {url}: {e}")
 
         results.append({
-            "title": event_title,
-            "date": event_date,
-            "time": event_time,
-            "price": event_price,
-            "fb_link": fb_link,
+            "event_name": event_title,
+            "event_date": event_date,
+            "event_time": event_time,
+            "entrance_fee": event_price,
+            "event_url": fb_link,
             "web_link": url,
             "snapshot_date": timestamp
         })
@@ -111,10 +111,31 @@ with sync_playwright() as p:
 
     browser.close()
 
-# =========================
-# 3. SAVE TO CSV
-# =========================
 df = pd.DataFrame(results)
-# print(df)
+df["title"]=df["event_name"]
+df["date"]=df["event_date"]
+df["venue_id"]=78
+df["duration"]=""
+df["status"]="ok"
+df["location"]="Národní 20, Praha 1, Prague, Czech Republic, 110 00"
+# ===== COLUMN ORDER CONFIG =====
+column_order = [
+    "venue_id",
+    "event_url",
+    "date",
+    "title",
+    "event_name",
+    "location",
+    "status",
+    "event_date",
+    "event_time",
+    "entrance_fee",
+    "web_link",
+    "duration",
+    "snapshot_date"
+]
+# Reorder the DataFrame columns
+df = df[column_order]
+# Export to CSV
 df.to_csv(OUTPUT_FILE, index=False, encoding="utf-8-sig")
 print(f"\nSaved {len(df)} events to {OUTPUT_FILE}")

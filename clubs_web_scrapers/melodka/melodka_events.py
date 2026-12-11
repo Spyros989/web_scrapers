@@ -2,7 +2,6 @@ from datetime import datetime
 import re
 import time
 from urllib.parse import urljoin
-
 from bs4 import BeautifulSoup
 import pandas as pd
 from playwright.sync_api import sync_playwright
@@ -153,7 +152,7 @@ with sync_playwright() as p:
         "event_name": event_title,
         "event_date": event_date,
         "event_time": event_time,
-        "event_price": event_price,
+        "entrance_fee": event_price,
         "event_url": fb_link,
         "web_link": url,
         "snapshot_date": timestamp,
@@ -163,16 +162,36 @@ with sync_playwright() as p:
 
   browser.close()
 
+
 # =========================
 # 3. SAVE TO CSV
 # =========================
 
 df = pd.DataFrame(results)
+df['title']=df["event_name"]
+df['date']=df["event_date"]
+df['venue_id']=9
+df['status']='ok'
+df['duration']=''
+df['location']='Pisárecká 7a 60300 Brno, Czech Republic'
+# ===== COLUMN ORDER CONFIG =====
+column_order = [
+    "venue_id",
+    "event_url",
+    "date",
+    "title",
+    "location",
+    "status",
+    "event_date",
+    "event_time",
+    "entrance_fee",
+    "web_link",
+    "duration",
+    "snapshot_date"
+]
+
+# Reorder the DataFrame columns
+
 df = df.dropna(subset=['event_url'])
-df['entrance_fee'] = (
-    df['event_price'].str.findall(r'\d+')  # Finds all digit groups: ['300', '400'], ['300'], []
-    .str[-1]              # Grabs the last match: '400', '300', NaN
-    .astype('Int64')      # Converts to nullable integers: 400, 300, <NA>
-)
 df.to_csv(OUTPUT_FILE, index=False, encoding="utf-8-sig")
 print(f"\nSaved {len(df)} events to {OUTPUT_FILE}")

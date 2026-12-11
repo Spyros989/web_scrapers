@@ -16,7 +16,6 @@ OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 OUTPUT_FILE = OUTPUT_DIR / "roxy_events.csv"
 
-
 # Define the tags you want to exclude
 exclude_tags = ["#techno", "#dj","#electro","#hip-hop","#house","#drum&bass","#free mondays","#grime"]
 # Create an "OR" regex pattern: '#techno|#dj'
@@ -170,7 +169,7 @@ with sync_playwright() as p:
                 df.at[idx, "event_name"] = title
                 df.at[idx, "event_date"] = event_date
                 df.at[idx, "event_time"] = event_time
-                df.at[idx, "event_price"] = price
+                df.at[idx, "entrance_fee"] = price
 
 
             except Exception as e:
@@ -182,7 +181,7 @@ with sync_playwright() as p:
     finally:
         browser.close()
 
-#df["event_date"] = pd.to_datetime(df["event_date"]).dt.strftime("%Y-%m-%d")
+
 df_filtered = df[df["event_url"].notnull()]
 df_filtered["event_date"] = pd.to_datetime(df_filtered["event_date"], format="%d/%m/%Y").dt.strftime("%Y-%m-%d")
 df_filtered["event_url"] = df_filtered["event_url"].apply(expand_short_url)
@@ -194,9 +193,36 @@ df_filtered["event_url"] = df_filtered["event_url"].apply(
 )
 df_filtered["snapshot_date"]=timestamp
 df_filtered["venue_id"]=97
+df_filtered["status"]='ok'
+df_filtered["duration"]=''
+df_filtered["title"]=df_filtered["event_name"]
+df_filtered["date"]=df_filtered["event_date"]
 df_filtered["location"]="Dlouhá 33, Praha 1, Czech Republic, 11000"
+df_filtered["entrance_fee"]=df_filtered["entrance_fee"].str.replace('Tickets:', '')
+df_filtered["entrance_fee"]=df_filtered["entrance_fee"].str.split("Event by").str[0].str.strip()
+df_filtered["entrance_fee"]=df_filtered["entrance_fee"].str.replace('CZK', 'Kč')
 # Filter the DataFrame to exclude those tags
 # (~ negates the condition, meaning "does NOT contain")
 df_filtered = df_filtered[~df_filtered["tags"].str.contains(pattern, na=False)]
-print(df_filtered)
+# ===== COLUMN ORDER CONFIG =====
+column_order = [
+    "venue_id",
+    "event_url",
+    "date",
+    "event_name",
+    "title",
+    "location",
+    "status",
+    "event_date",
+    "event_time",
+    "entrance_fee",
+    "web_link",
+    "duration",
+    "snapshot_date"
+]
+
+# Reorder the DataFrame columns
+df_filtered = df_filtered[column_order]
+
 df_filtered.to_csv(OUTPUT_FILE, index=False, encoding="utf-8-sig")
+print(f"\nSaved {len(df)} events to {OUTPUT_FILE}")

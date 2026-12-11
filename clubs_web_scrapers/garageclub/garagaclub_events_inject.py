@@ -21,15 +21,26 @@ csv_path = (
 
 
 df_events = pd.read_csv(csv_path, encoding="utf-8-sig")
+# Keep only the part before the first hyphen
+df_events["event_name_clean"] = (
+    df_events["event_name"]
+    .str.split("-", n=1)
+    .str[0]
+    .str.strip()
+    .str.lower()
+)
+
 # Website events
 website_events = (
-    df_events[["event_name", "event_date"]]
+    df_events[["event_name_clean", "event_date"]]
     .reset_index(drop=True)
     .copy()
 )
 
 website_events["id"] = website_events.index
-
+website_events = website_events.rename(
+    columns={"event_name_clean": "event_name"}
+)
 
 # =========================================================
 # CONFIG
@@ -45,13 +56,13 @@ engine = create_engine(
 )
 
 query = text("""
-    SELECT title as event_name,event_date from dim_venues_fb_events_contents WHERE venue_id=51;""")
+    SELECT LOWER(TRIM(SPLIT_PART(title, '-', 1))) AS event_name,event_url,event_date from dim_venues_fb_events_contents WHERE venue_id=51;""")
 
 with engine.connect() as conn:
     df_urls = pd.read_sql(query, conn)
 
 db_urls = set(
-    df_urls[["event_name","event_date"]]
+    df_urls[["event_name","event_date","event_url"]]
     .dropna()
 )
 
@@ -74,8 +85,8 @@ for df in [website_events, facebook_events]:
 website_list = website_events.to_dict("records")
 facebook_list = facebook_events.to_dict("records")
 
-print(website_list)
-print(facebook_list)
+#print(website_list)
+#print(facebook_list)
 # Join by date
 date_candidates = website_events.merge(
     facebook_events,
@@ -100,118 +111,201 @@ candidate_events = date_candidates[
 # 3. Send all candidates to Ollama in ONE request
 # Use the simplified prompt from above.
 
-matches = []
+# --------------------------------------------------
+# SETTINGS
+# --------------------------------------------------
 
-prompt = f"""
+OLLAMA_URL = "http://localhost:11434/api/generate"
+MODEL = "qwen3:0.6b"
+
+results = []
+
+# --------------------------------------------------
+# PROCESS EACH CANDIDATE PAIR SEPARATELY
+# --------------------------------------------------
+
+for i, pair in enumerate(candidate_events, start=1):
+
+    print("\n" + "=" * 60)
+    print(f"PAIR {i}/{len(candidate_events)}")
+    print("=" * 60)
+
+    print("Website:", pair["event_name_website"])
+    print("Facebook:", pair["event_name_facebook"])
+
+    prompt = f"""
 You compare event titles.
 
-For EACH candidate pair below, independently decide whether
-the two titles describe the SAME event.
+Decide whether these two titles describe the SAME event.
 
-CANDIDATE PAIRS:
-{json.dumps(candidate_events, ensure_ascii=False)}
+WEBSITE EVENT:
+{pair["event_name_website"]}
 
-Rules:
-- Different capitalization does not matter.
-- Czech diacritics do not matter.
-- Punctuation does not matter.
-- Minor spelling mistakes are acceptable.
-- Additional words like KONCERT or BESEDA are acceptable.
-- Shortened titles are acceptable.
-- Completely different event titles are NOT a match.
+FACEBOOK EVENT:
+{pair["event_name_facebook"]}
 
-IMPORTANT:
-Evaluate every single pair.
-Do not skip any pair.
-Do not stop after finding a match.
-Use the original IDs exactly as provided.
+RULES:
+1. Minor wording, punctuation and capitalization differences are allowed.
+2. Additional descriptive text is allowed.
+3. Different performances, concerts, parties or activities are NOT the same event.
+4. Sharing a date or a general event category is NOT enough.
+5. Compare the actual identity of the event.
 
-Return one result for EVERY candidate pair.
+Return exactly this JSON object.
+Do not omit any fields.
+Do not add explanations or other text.
 
-Return ONLY valid JSON in this structure:
 {{
-    "results": [
-        {{
-            "id_a": "original website ID",
-            "id_b": "original Facebook ID",
-            "match": true
-        }}
-    ]
+    "id_a": {int(pair["id_a"])},
+    "id_b": {int(pair["id_b"])},
+    "match": true
 }}
 
+Use false if the events are different.
 """
-try:
-    response = requests.post(
-        "http://localhost:11434/api/generate",
-        json={
-            "model": "qwen3:0.6b",
-            "prompt": prompt,
-            "stream": False,
-            "format": "json",
-            "options": {
-                "temperature": 0.0,
-                "seed": 42
-            }
-        },
-        timeout=300
-    )
 
-    response.raise_for_status()
+    try:
 
-    answer = json.loads(response.json()["response"])
-
-    print("Ollama response:")
-    print(json.dumps(answer, indent=4, ensure_ascii=False))
-
-    results = answer.get("results", [])
-    print("Number of results:", len(results))
-
-    for item in results:
-        print(
-            "ID A:", item.get("id_a"),
-            "| ID B:", item.get("id_b"),
-            "| Match:", repr(item.get("match")),
-            "| Type:", type(item.get("match"))
+        response = requests.post(
+            OLLAMA_URL,
+            json={
+                "model": MODEL,
+                "prompt": prompt,
+                "stream": False,
+                "format": "json",
+                "options": {
+                    "temperature": 0.0,
+                    "seed": 42,
+                    "num_ctx": 4096,
+                    "num_predict": 500
+                }
+            },
+            timeout=300
         )
 
+        print("\nHTTP status:", response.status_code)
 
-    matches = [
-        m for m in answer.get("results", [])
-        if m.get("match") is True
-    ]
+        response.raise_for_status()
 
-    print("Extracted matches:")
-    print(matches)
+        data = response.json()
 
-except (requests.RequestException, ValueError, TypeError, KeyError) as e:
-    print(f"Ollama matching error: {e}")
-    matches = []
+        # Show timing and generation information
+        print("Done:", data.get("done"))
+        print("Done reason:", data.get("done_reason"))
 
-# Create mapping DataFrame
-df_mapping = pd.DataFrame(
-    matches,
-    columns=["id_a", "id_b", "match"]
-)
+        if data.get("total_duration") is not None:
+            print(
+                "Duration:",
+                round(data["total_duration"] / 1_000_000_000, 2),
+                "seconds"
+            )
 
-print("\nMatched event IDs:")
-print(df_mapping)
+        # Extract model response
+        raw_answer = data.get("response", "").strip()
 
-# Get original records using the IDs
-website_matched = website_events.iloc[
-    df_mapping["id_a"].values
-].reset_index(drop=True)
+        print("\nRAW OLLAMA ANSWER:")
+        print(repr(raw_answer))
 
-facebook_matched = facebook_events.iloc[
-    df_mapping["id_b"].values
-].reset_index(drop=True)
+        # Check for empty response
+        if not raw_answer:
+            print("\nWARNING: Ollama returned an empty response.")
 
-# Combine the matched records
-df_final = pd.concat(
-    [
-        website_matched.add_prefix("website_"),
-        facebook_matched.add_prefix("facebook_")
-    ],
-    axis=1
-)
+            results.append({
+                "id_a": str(pair["id_a"]),
+                "id_b": str(pair["id_b"]),
+                "match": None,
+                "error": "Empty Ollama response"
+            })
 
-print(df_final)
+            continue
+
+        # Parse JSON
+        parsed = json.loads(raw_answer)
+
+        # Validate returned IDs and match field
+        if not isinstance(parsed, dict):
+            raise ValueError("Response is not a JSON object")
+
+        if str(parsed.get("id_a")) != str(pair["id_a"]):
+            raise ValueError("Website ID does not match input")
+
+        if str(parsed.get("id_b")) != str(pair["id_b"]):
+            raise ValueError("Facebook ID does not match input")
+
+        if not isinstance(parsed.get("match"), bool):
+            raise ValueError("Match must be true or false")
+
+        results.append(parsed)
+
+        print("\nPARSED RESULT:")
+        print(json.dumps(parsed, indent=4))
+
+    except requests.exceptions.RequestException as e:
+
+        print("\nHTTP / CONNECTION ERROR:", str(e))
+
+        if getattr(e, "response", None) is not None:
+            print("Response body:", e.response.text[:3000])
+
+        results.append({
+            "id_a": str(pair["id_a"]),
+            "id_b": str(pair["id_b"]),
+            "match": None,
+            "error": str(e)
+        })
+
+    except (json.JSONDecodeError, ValueError) as e:
+
+        print("\nJSON / VALIDATION ERROR:", str(e))
+
+        results.append({
+            "id_a": str(pair["id_a"]),
+            "id_b": str(pair["id_b"]),
+            "match": None,
+            "error": str(e)
+        })
+
+    except Exception as e:
+
+        print("\nUNEXPECTED ERROR:", str(e))
+
+        results.append({
+            "id_a": str(pair["id_a"]),
+            "id_b": str(pair["id_b"]),
+            "match": None,
+            "error": str(e)
+        })
+
+    time.sleep(0.5)
+
+
+# --------------------------------------------------
+# FINAL RESULTS
+# --------------------------------------------------
+
+print("\n" + "=" * 60)
+print("FINAL RESULTS")
+print("=" * 60)
+
+final_output = {"results": results}
+
+print(json.dumps(
+    final_output,
+    indent=4,
+    ensure_ascii=False
+))
+
+
+# --------------------------------------------------
+# SAVE RESULTS
+# --------------------------------------------------
+
+with open("ollama_matching_results.json", "w", encoding="utf-8") as f:
+    json.dump(
+        final_output,
+        f,
+        indent=4,
+        ensure_ascii=False
+    )
+
+print("\nResults saved to ollama_matching_results.json")

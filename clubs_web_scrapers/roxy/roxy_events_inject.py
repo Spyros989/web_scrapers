@@ -15,7 +15,7 @@ timestamp = pd.Timestamp.now()
 
 csv_path = (
     "/home/deploy/data/scrapers/cz_clubs_web_events/"
-    "roxy/roxy_events_entrance_fee.csv"
+    "roxy/roxy_events.csv"
 )
 
 df_events = pd.read_csv(csv_path, encoding="utf-8-sig")
@@ -84,10 +84,7 @@ contents_column_order = [
     "web_link",
     "duration"
 ]
-df_contents_filtered["title"]=df_contents_filtered["event_name"]
-df_contents_filtered["date"]=df_contents_filtered["event_date"]
-df_contents_filtered["status"]='ok'
-df_contents_filtered["duration"]=None
+
 df_contents_filtered[contents_column_order]
 df_contents_filtered = df_contents_filtered.drop(columns=[col for col in df_contents_filtered if col not in contents_column_order])
 df_contents_filtered.drop_duplicates()

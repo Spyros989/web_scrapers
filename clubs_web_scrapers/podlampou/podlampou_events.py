@@ -6,7 +6,6 @@ import time
 from urllib.parse import urljoin
 from datetime import datetime
 from pathlib import Path
-
 # ----------------------------
 # PATH CONFIG
 # ----------------------------
@@ -180,13 +179,13 @@ with sync_playwright() as p:
 # EXPORT RESULTS
 # =========================
 df = df.dropna(subset=["event_url"])
-df['entrance_fee'] = df['price'].str.split('/ ').str[-1].str.strip()
+df['entrance_fee'] = df['price']
 df["event_url"] = df["event_url"].apply(
     lambda url: url.rstrip("/") + "/"
     if pd.notna(url) and url != "N/A" and url.strip()
     else url
 )
-df["event_date"] = pd.to_datetime(df["event_date"]).dt.strftime("%Y-%m-%d")
+df["event_date"] = pd.to_datetime(df["event_date"], format="mixed").dt.strftime("%Y-%m-%d")
 df["date"]=df["event_date"]
 df['snapshot_date']=timestamp
 df['venue_id']=65

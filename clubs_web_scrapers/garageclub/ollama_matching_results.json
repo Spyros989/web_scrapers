@@ -1,0 +1,41 @@
+{
+    "results": [
+        {
+            "id_a": 0,
+            "id_b": 17,
+            "match": true
+        },
+        {
+            "id_a": "1",
+            "id_b": "17",
+            "match": null,
+            "error": "Website ID does not match input"
+        },
+        {
+            "id_a": 2,
+            "id_b": 13,
+            "match": true
+        },
+        {
+            "id_a": 3,
+            "id_b": 24,
+            "match": true
+        },
+        {
+            "id_a": "4",
+            "id_b": "24",
+            "match": null,
+            "error": "Empty Ollama response"
+        },
+        {
+            "id_a": 5,
+            "id_b": 23,
+            "match": true
+        },
+        {
+            "id_a": 17,
+            "id_b": 25,
+            "match": true
+        }
+    ]
+}
